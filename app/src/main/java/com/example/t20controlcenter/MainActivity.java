@@ -1,8 +1,8 @@
 package com.example.t20controlcenter;
-import android.Manifest;import android.app.Activity;import android.bluetooth.*;import android.bluetooth.le.*;import android.content.*;import android.content.pm.PackageManager;import android.os.*;import android.widget.*;import java.util.*;import java.text.*;
+import android.Manifest;import android.app.Activity;import android.bluetooth.*;import android.bluetooth.le.*;import android.content.*;import android.content.pm.PackageManager;import android.os.*;import android.widget.*;import android.app.DownloadManager;import android.net.Uri;import android.database.Cursor;import org.json.*;import java.net.*;import java.io.*;import java.util.concurrent.*;
 public class MainActivity extends Activity{
 static final String MAC="90:A4:7A:17:7B:1C";static final UUID A2=UUID.fromString("0000ae02-0000-1000-8000-00805f9b34fb"),A9=UUID.fromString("0000ae99-0000-1000-8000-00805f9b34fb"),CC=UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
-BluetoothAdapter adapter;BluetoothLeScanner scanner;BluetoothGatt gatt;TextView status,device,log;Handler h=new Handler(Looper.getMainLooper());StringBuilder data=new StringBuilder();boolean scanning;Set<String> seen=new HashSet<>();
+BluetoothAdapter adapter;BluetoothLeScanner scanner;BluetoothGatt gatt;TextView status,device,log;Handler h=new Handler(Looper.getMainLooper());StringBuilder data=new StringBuilder();boolean scanning;Set<String> seen=new HashSet<>();ExecutorService updater=Executors.newSingleThreadExecutor();long updateDownloadId=-1;
 Runnable timeout=()->{if(scanning){stopScan();setStatus("T20 не найден. Открой кейс и повтори поиск.");}};
 void setStatus(String s){runOnUiThread(()->status.setText(s));}
 void add(String s){String t=new SimpleDateFormat("HH:mm:ss.SSS",Locale.getDefault()).format(new Date());data.append(t+"  "+s+"\n");if(data.length()>24000)data.delete(0,6000);runOnUiThread(()->log.setText(data.toString()));}
@@ -11,7 +11,7 @@ boolean ready(){return Build.VERSION.SDK_INT>=31?ok(Manifest.permission.BLUETOOT
 void ask(){if(Build.VERSION.SDK_INT>=31)requestPermissions(new String[]{Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT},4);else if(Build.VERSION.SDK_INT>=23)requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION},4);}
 @Override public void onCreate(Bundle b){super.onCreate(b);LinearLayout p=new LinearLayout(this);p.setOrientation(1);p.setPadding(24,28,24,20);p.setBackgroundColor(0xfff5f3fa);ScrollView sc=new ScrollView(this);LinearLayout c=new LinearLayout(this);c.setOrientation(1);sc.addView(c);
 TextView title=new TextView(this);title.setText("T20 CONTROL CENTER");title.setTextSize(24);title.setTextColor(0xff211d2b);title.setTypeface(null,1);c.addView(title);
-TextView sub=new TextView(this);sub.setText("BLE диагностика • версия 0.3.2");c.addView(sub);
+TextView sub=new TextView(this);sub.setText("BLE диагностика • версия 0.3.3");c.addView(sub);Button upd=new Button(this);upd.setText("Проверить обновления");upd.setOnClickListener(v->checkForUpdate(true));c.addView(upd);
 device=new TextView(this);device.setText("T20 • "+MAC);device.setPadding(0,18,0,4);c.addView(device);status=new TextView(this);status.setText("Инициализация…");c.addView(status);
 Button b1=new Button(this);b1.setText("Найти и подключить");b1.setOnClickListener(v->startScan());c.addView(b1);Button b2=new Button(this);b2.setText("Отключить");b2.setOnClickListener(v->disconnect());c.addView(b2);
 TextView note=new TextView(this);note.setText("Режим чтения: BLE-уведомления AE02 / AE99. Заряд, ANC и жесты пока не декодированы. Неизвестные команды не отправляются.");note.setPadding(0,12,0,12);c.addView(note);
@@ -19,7 +19,29 @@ TextView mt=new TextView(this);mt.setText("МЕТКИ ДЕЙСТВИЙ");c.addVi
 for(String[] pair:marks){LinearLayout row=new LinearLayout(this);for(String m:pair){Button x=new Button(this);x.setText(m);x.setTextSize(11);x.setOnClickListener(v->add("===== МЕТКА: "+m+" ====="));row.addView(x,new LinearLayout.LayoutParams(0,-2,1));}c.addView(row);}
 TextView lt=new TextView(this);lt.setText("ЖУРНАЛ");c.addView(lt);log=new TextView(this);log.setTextIsSelectable(true);log.setTextSize(12);c.addView(log);
 Button clear=new Button(this);clear.setText("Очистить журнал");clear.setOnClickListener(v->{data.setLength(0);log.setText("");});c.addView(clear);Button share=new Button(this);share.setText("Поделиться журналом");share.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,data.toString());startActivity(Intent.createChooser(i,"Отправить журнал"));});c.addView(share);
-p.addView(sc);setContentView(p);BluetoothManager bm=(BluetoothManager)getSystemService(BLUETOOTH_SERVICE);adapter=bm==null?null:bm.getAdapter();setStatus(adapter==null?"Bluetooth недоступен":"Готово к подключению");if(!ready())ask();}
+p.addView(sc);setContentView(p);BluetoothManager bm=(BluetoothManager)getSystemService(BLUETOOTH_SERVICE);adapter=bm==null?null:bm.getAdapter();setStatus(adapter==null?"Bluetooth недоступен":"Готово к подключению");if(!ready())ask();checkForUpdate(false);}
+
+void checkForUpdate(boolean manual){
+if(manual)setStatus("Проверяю обновления…");
+updater.execute(()->{HttpURLConnection con=null;try{
+URL url=new URL("https://api.github.com/repos/vorteexp/T20-Control-Center/releases/latest");
+con=(HttpURLConnection)url.openConnection();con.setConnectTimeout(10000);con.setReadTimeout(10000);con.setRequestProperty("Accept","application/vnd.github+json");con.setRequestProperty("User-Agent","T20-Control-Center");
+if(con.getResponseCode()!=200)throw new IOException("GitHub HTTP "+con.getResponseCode());
+ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=con.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+JSONObject release=new JSONObject(out.toString("UTF-8"));String tag=release.optString("tag_name","");String latest=tag.startsWith("v")?tag.substring(1):tag;
+if(compareVersions(latest,"0.3.3")<=0){if(manual)runOnUiThread(()->Toast.makeText(this,"Установлена последняя версия",Toast.LENGTH_LONG).show());return;}
+JSONArray assets=release.optJSONArray("assets");String apk=null;if(assets!=null)for(int i=0;i<assets.length();i++){JSONObject a=assets.getJSONObject(i);if(a.optString("name").equals("T20-Control-Center.apk")){apk=a.optString("browser_download_url");break;}}
+if(apk==null)throw new IOException("В релизе нет APK");
+String download=apk;runOnUiThread(()->offerUpdate(latest,download));
+}catch(Exception e){if(manual)runOnUiThread(()->Toast.makeText(this,"Не удалось проверить обновления: "+e.getMessage(),Toast.LENGTH_LONG).show());}finally{if(con!=null)con.disconnect();}});
+}
+int compareVersions(String a,String b){try{String[] x=a.split("\\."),y=b.split("\\.");for(int i=0;i<Math.max(x.length,y.length);i++){int p=i<x.length?Integer.parseInt(x[i]):0,q=i<y.length?Integer.parseInt(y[i]):0;if(p!=q)return Integer.compare(p,q);}return 0;}catch(Exception e){return 0;}}
+void offerUpdate(String version,String url){new android.app.AlertDialog.Builder(this).setTitle("Доступно обновление "+version).setMessage("Скачать и установить новую версию?").setNegativeButton("Позже",null).setPositiveButton("Обновить",(d,w)->downloadUpdate(url)).show();}
+void downloadUpdate(String url){
+if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){Toast.makeText(this,"Разреши установку неизвестных приложений для T20 Control Center, затем нажми обновление ещё раз.",Toast.LENGTH_LONG).show();Intent s=new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName()));startActivity(s);return;}
+try{DownloadManager dm=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);DownloadManager.Request req=new DownloadManager.Request(Uri.parse(url));req.setTitle("T20 Control Center");req.setDescription("Загрузка обновления");req.setMimeType("application/vnd.android.package-archive");req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);req.setDestinationInExternalFilesDir(this,Environment.DIRECTORY_DOWNLOADS,"T20-Control-Center-update.apk");updateDownloadId=dm.enqueue(req);Toast.makeText(this,"Обновление загружается. После загрузки открой уведомление.",Toast.LENGTH_LONG).show();}catch(Exception e){Toast.makeText(this,"Ошибка загрузки: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+}
+
 ScanCallback scanCb=new ScanCallback(){@Override public void onScanResult(int t,ScanResult r){handleResult(r);}@Override public void onBatchScanResults(List<ScanResult> rs){for(ScanResult r:rs)handleResult(r);}@Override public void onScanFailed(int e){scanning=false;h.removeCallbacks(timeout);setStatus("Ошибка сканирования "+e);add("BLE scan failed code="+e);}};
 void handleResult(ScanResult r){BluetoothDevice d=r.getDevice();String n="";String a="";try{n=d.getName();a=d.getAddress();}catch(SecurityException e){add("Нет разрешения читать BLE-устройство");return;}if(seen.add(a)){add("BLE: "+(n==null||n.isEmpty()?"(без имени)":n)+" • "+a+" • RSSI "+r.getRssi());}if(gatt==null&&(MAC.equalsIgnoreCase(a)||"T20".equalsIgnoreCase(n))){stopScan();add("Совпадение T20, подключаюсь");setStatus("Подключаюсь…");try{gatt=d.connectGatt(MainActivity.this,false,cb,BluetoothDevice.TRANSPORT_LE);}catch(SecurityException e){add("Нет разрешения CONNECT");}}}
 BluetoothGattCallback cb=new BluetoothGattCallback(){

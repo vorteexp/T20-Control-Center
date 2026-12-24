@@ -11,7 +11,7 @@ boolean ready(){return Build.VERSION.SDK_INT>=31?ok(Manifest.permission.BLUETOOT
 void ask(){if(Build.VERSION.SDK_INT>=31)requestPermissions(new String[]{Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT},4);else if(Build.VERSION.SDK_INT>=23)requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION},4);}
 @Override public void onCreate(Bundle b){super.onCreate(b);LinearLayout p=new LinearLayout(this);p.setOrientation(1);p.setPadding(24,28,24,20);p.setBackgroundColor(0xfff5f3fa);ScrollView sc=new ScrollView(this);LinearLayout c=new LinearLayout(this);c.setOrientation(1);sc.addView(c);
 TextView title=new TextView(this);title.setText("T20 CONTROL CENTER");title.setTextSize(24);title.setTextColor(0xff211d2b);title.setTypeface(null,1);c.addView(title);
-TextView sub=new TextView(this);sub.setText("BLE диагностика • версия 0.3.3");c.addView(sub);Button upd=new Button(this);upd.setText("Проверить обновления");upd.setOnClickListener(v->checkForUpdate(true));c.addView(upd);
+TextView sub=new TextView(this);sub.setText("BLE диагностика • версия "+currentVersion()+"");c.addView(sub);Button upd=new Button(this);upd.setText("Проверить обновления");upd.setOnClickListener(v->checkForUpdate(true));c.addView(upd);
 device=new TextView(this);device.setText("T20 • "+MAC);device.setPadding(0,18,0,4);c.addView(device);status=new TextView(this);status.setText("Инициализация…");c.addView(status);
 Button b1=new Button(this);b1.setText("Найти и подключить");b1.setOnClickListener(v->startScan());c.addView(b1);Button b2=new Button(this);b2.setText("Отключить");b2.setOnClickListener(v->disconnect());c.addView(b2);
 TextView note=new TextView(this);note.setText("Режим чтения: BLE-уведомления AE02 / AE99. Заряд, ANC и жесты пока не декодированы. Неизвестные команды не отправляются.");note.setPadding(0,12,0,12);c.addView(note);
@@ -29,12 +29,13 @@ con=(HttpURLConnection)url.openConnection();con.setConnectTimeout(10000);con.set
 if(con.getResponseCode()!=200)throw new IOException("GitHub HTTP "+con.getResponseCode());
 ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=con.getInputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
 JSONObject release=new JSONObject(out.toString("UTF-8"));String tag=release.optString("tag_name","");String latest=tag.startsWith("v")?tag.substring(1):tag;
-if(compareVersions(latest,"0.3.3")<=0){if(manual)runOnUiThread(()->Toast.makeText(this,"Установлена последняя версия",Toast.LENGTH_LONG).show());return;}
+if(compareVersions(latest,currentVersion())<=0){if(manual)runOnUiThread(()->Toast.makeText(this,"Установлена последняя версия",Toast.LENGTH_LONG).show());return;}
 JSONArray assets=release.optJSONArray("assets");String apk=null;if(assets!=null)for(int i=0;i<assets.length();i++){JSONObject a=assets.getJSONObject(i);if(a.optString("name").equals("T20-Control-Center.apk")){apk=a.optString("browser_download_url");break;}}
 if(apk==null)throw new IOException("В релизе нет APK");
 String download=apk;runOnUiThread(()->offerUpdate(latest,download));
 }catch(Exception e){if(manual)runOnUiThread(()->Toast.makeText(this,"Не удалось проверить обновления: "+e.getMessage(),Toast.LENGTH_LONG).show());}finally{if(con!=null)con.disconnect();}});
 }
+String currentVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "0.0.0";}}
 int compareVersions(String a,String b){try{String[] x=a.split("\\."),y=b.split("\\.");for(int i=0;i<Math.max(x.length,y.length);i++){int p=i<x.length?Integer.parseInt(x[i]):0,q=i<y.length?Integer.parseInt(y[i]):0;if(p!=q)return Integer.compare(p,q);}return 0;}catch(Exception e){return 0;}}
 void offerUpdate(String version,String url){new android.app.AlertDialog.Builder(this).setTitle("Доступно обновление "+version).setMessage("Скачать и установить новую версию?").setNegativeButton("Позже",null).setPositiveButton("Обновить",(d,w)->downloadUpdate(url)).show();}
 void downloadUpdate(String url){

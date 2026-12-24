@@ -15,13 +15,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - name: Accept Android SDK licenses and install packages
+      - name: Configure Android SDK
         shell: bash
         run: |
-          SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls -la "$ANDROID_HOME"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
           if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found in Android SDK cmdline-tools"
+            echo "sdkmanager missing from runner image"
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses

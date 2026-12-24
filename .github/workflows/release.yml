@@ -1,6 +1,7 @@
 name: Release T20 Control Center
 on:
   push:
+    branches: [ main ]
     tags:
       - 'v*'
 permissions:
@@ -23,12 +24,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build release APK
+      - name: Read app version
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Build APK
         run: gradle --no-daemon assembleDebug
       - name: Rename APK asset
         run: cp app/build/outputs/apk/debug/app-debug.apk T20-Control-Center.apk
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: T20 Control Center ${{ steps.version.outputs.version }}
           generate_release_notes: true
           files: T20-Control-Center.apk

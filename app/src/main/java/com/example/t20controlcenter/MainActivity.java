@@ -3,7 +3,7 @@ import android.Manifest;import android.app.Activity;import android.bluetooth.*;i
 public class MainActivity extends Activity{
 static final String MAC="90:A4:7A:17:7B:1C";static final UUID A2=UUID.fromString("0000ae02-0000-1000-8000-00805f9b34fb"),A9=UUID.fromString("0000ae99-0000-1000-8000-00805f9b34fb"),CC=UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 BluetoothAdapter adapter;BluetoothLeScanner scanner;BluetoothGatt gatt;TextView status,device,log;Handler h=new Handler(Looper.getMainLooper());StringBuilder data=new StringBuilder();boolean scanning;Set<String> seen=new HashSet<>();ExecutorService updater=Executors.newSingleThreadExecutor();long updateDownloadId=-1;
-Runnable timeout=()->{if(scanning){stopScan();setStatus("T20 не найден. Открой кейс и повтори поиск.");}};
+Runnable timeout=()->{if(scanning){stopScanRadio();add("Цикл поиска завершён, повторяю сканирование…");setStatus("Продолжаю искать T20…");h.postDelayed(this::beginScanWindow,1200);}};
 void setStatus(String s){runOnUiThread(()->status.setText(s));}
 void add(String s){String t=new SimpleDateFormat("HH:mm:ss.SSS",Locale.getDefault()).format(new Date());data.append(t+"  "+s+"\n");if(data.length()>24000)data.delete(0,6000);runOnUiThread(()->log.setText(data.toString()));}
 boolean ok(String p){return Build.VERSION.SDK_INT<23||checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
@@ -52,8 +52,10 @@ BluetoothGattCallback cb=new BluetoothGattCallback(){
 @Override public void onCharacteristicChanged(BluetoothGatt g,BluetoothGattCharacteristic c){byte[] v=c.getValue();add(c.getUuid()+" "+hex(v==null?new byte[0]:v));}};
 void subscribe(BluetoothGatt g,BluetoothGattCharacteristic c){try{g.setCharacteristicNotification(c,true);BluetoothGattDescriptor d=c.getDescriptor(CC);if(d==null){add("Нет CCCD "+c.getUuid());return;}if(Build.VERSION.SDK_INT>=33)g.writeDescriptor(d,BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);else{d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);g.writeDescriptor(d);}}catch(SecurityException e){add("Нет разрешения для notify");}}
 String hex(byte[] b){StringBuilder s=new StringBuilder();for(byte x:b)s.append(String.format(Locale.US,"%02x",x&255));return s.toString();}
-void startScan(){if(scanning){setStatus("Поиск уже выполняется…");return;}if(adapter==null||!adapter.isEnabled()){setStatus("Включи Bluetooth");return;}if(!ready()){ask();return;}if(gatt!=null){setStatus("Уже подключено/подключается");return;}seen.clear();scanner=adapter.getBluetoothLeScanner();if(scanner==null){setStatus("BLE сканер недоступен");return;}try{scanner.startScan(scanCb);scanning=true;setStatus("Ищу T20…");add("Начат BLE поиск");h.removeCallbacks(timeout);h.postDelayed(timeout,15000);}catch(SecurityException e){scanning=false;setStatus("Нет разрешения SCAN");}}
-void stopScan(){h.removeCallbacks(timeout);if(scanner!=null&&scanning)try{scanner.stopScan(scanCb);}catch(SecurityException e){}scanning=false;}
+void startScan(){if(scanning){setStatus("Поиск уже выполняется…");return;}if(adapter==null||!adapter.isEnabled()){setStatus("Включи Bluetooth");return;}if(!ready()){ask();return;}if(gatt!=null){setStatus("Уже подключено/подключается");return;}seen.clear();scanner=adapter.getBluetoothLeScanner();if(scanner==null){setStatus("BLE сканер недоступен");return;}scanning=true;add("Запущен непрерывный BLE поиск");beginScanWindow();}
+void beginScanWindow(){if(!scanning||gatt!=null)return;try{if(scanner==null)scanner=adapter.getBluetoothLeScanner();if(scanner==null){scanning=false;setStatus("BLE сканер недоступен");return;}scanner.startScan(scanCb);setStatus("Ищу T20… (повторный поиск)");h.removeCallbacks(timeout);h.postDelayed(timeout,15000);}catch(SecurityException e){scanning=false;h.removeCallbacks(timeout);setStatus("Нет разрешения SCAN");add("Нет разрешения SCAN");}}
+void stopScanRadio(){h.removeCallbacks(timeout);if(scanner!=null)try{scanner.stopScan(scanCb);}catch(SecurityException e){}}
+void stopScan(){scanning=false;h.removeCallbacks(timeout);if(scanner!=null)try{scanner.stopScan(scanCb);}catch(SecurityException e){}}
 void disconnect(){stopScan();if(gatt!=null){try{gatt.disconnect();gatt.close();}catch(Exception e){}gatt=null;}setStatus("Отключено вручную");}
 @Override protected void onDestroy(){stopScan();disconnect();super.onDestroy();}
 }
